@@ -41,9 +41,10 @@
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; }
+  html { height: 100%; }
 
   body {
+    min-height: 100%;
     background: var(--bg);
     background-image: var(--bg-grad);
     background-attachment: fixed;
@@ -55,16 +56,20 @@
     -webkit-font-smoothing: antialiased;
     display: flex;
     justify-content: center;
+    align-items: flex-start;
     padding: 28px 16px 40px;
   }
 
   .app {
     width: 100%;
     max-width: 520px;
+    flex-shrink: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
+
+  .app > * { flex-shrink: 0; }
 
   /* ---------- 顶栏 ---------- */
   .topbar {
@@ -1528,7 +1533,15 @@
         .replace(/\s*\n+\s*/g, ' ')
         .replace(/\s{2,}/g, ' ')
         .trim();
-      if (adviceText.length > 300) adviceText = adviceText.slice(0, 298) + '…';
+      // 超长时在句子边界收尾，避免半句话被截断
+      if (adviceText.length > 300) {
+        var cut = adviceText.slice(0, 300);
+        var lastEnd = Math.max(
+          cut.lastIndexOf('。'), cut.lastIndexOf('！'),
+          cut.lastIndexOf('？'), cut.lastIndexOf('；')
+        );
+        adviceText = lastEnd > 160 ? cut.slice(0, lastEnd + 1) : cut.slice(0, 298) + '…';
+      }
 
       var result = {
         ok: true,
