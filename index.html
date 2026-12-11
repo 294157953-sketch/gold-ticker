@@ -595,6 +595,7 @@
   var OZ_TO_G = 31.1034768;
   var LS_KEY = 'gold-ticker:last-quote';
   var LS_INTERVAL = 'gold-ticker:interval:v2';
+  var LS_TICKS = 'gold-ticker:ticks:v1';
   var SS_AI = 'gold-ticker:ai';
 
   var state = {
@@ -609,6 +610,7 @@
     aiResult: null,
     lastFull: 0,
     priceBackoff: 0,
+    ticks: [],
     raw: {}
   };
 
@@ -919,6 +921,63 @@
   /* ---------------- 渲染行情 ---------------- */
   var prevShown = null;
 
+  /* ---------------- 当日实时采集（国际折算价曲线） ---------------- */
+  function dayStr(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function loadTicks() {
+    try {
+      var o = JSON.parse(localStorage.getItem(LS_TICKS) || '{}');
+      if (o.day !== dayStr(new Date()) || !Array.isArray(o.pts)) return [];
+      return o.pts;
+    } catch (e) { return []; }
+  }
+
+  function saveTicks() {
+    try {
+      var cutoff = Date.now() - 12 * 3600 * 1000;
+      state.ticks = state.ticks.filter(function (t) { return t.ts >= cutoff; });
+      localStorage.setItem(LS_TICKS, JSON.stringify({ day: dayStr(new Date()), pts: state.ticks }));
+    } catch (e) {}
+  }
+
+  function recordTick(price) {
+    if (!isFinite(price) || price <= 0) return;
+    var arr = state.ticks;
+    var now = Date.now();
+    // 5 秒内不重复记录，控制点数
+    if (arr.length && now - arr[arr.length - 1].ts < 5000) return;
+    arr.push({ ts: now, p: price });
+    if (arr.length > 9000) arr.shift();
+    saveTicks();
+    updateIntradayTrend();
+  }
+
+  // 把采集点转成走势图数据（本身就是国际折算价，无需再折算）
+  function updateIntradayTrend() {
+    if (state.ticks.length < 2) { state.trends.intraday = null; return; }
+    var pts = state.ticks.map(function (t) {
+      var d = new Date(t.ts);
+      return {
+        t: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+           ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()),
+        c: t.p
+      };
+    });
+    // 降采样到约 360 点，保证渲染流畅
+    if (pts.length > 360) {
+      var step = pts.length / 360;
+      var thin = [];
+      for (var i = 0; i < 360; i++) thin.push(pts[Math.floor(i * step)]);
+      thin.push(pts[pts.length - 1]);
+      pts = thin;
+    }
+    state.trends.intraday = {
+      points: pts, unit: '元/克', kind: 'intl', label: '国际金折算 · 当日'
+    };
+  }
+
   function renderQuote(d) {
     var g = d.cnGold || null;
     var intl = d.intl || null;
@@ -1072,6 +1131,10 @@
     setText('srcNote', d.channel === 'direct'
       ? (d.cnyPerGram ? '直连 · 折算价' : '直连模式')
       : (errs.length ? errs.length + ' 项降级' : '多源正常'));
+
+    // 记录当日实时点，供分时曲线使用
+    var tickPrice = d.cnyPerGram || mainPrice;
+    if (tickPrice) recordTick(tickPrice);
 
     // 汇率到位后，重绘一次日线图，避免先按美元/盎司渲染
     if (!state.fxApplied && d.usdcny && state.trends[state.tab]) {
@@ -1236,11 +1299,22 @@
     var unitText = '元/克';
     var q = state.quote;
 
-    if (data.kind === 'cn') {
+    if (data.kind === 'intl') {
+      // 已是实时国际折算价，直接使用
+    } else if (data.kind === 'cn') {
       // 沪金分时按内外盘当前比例折算到国际金口径，曲线末点与主价对齐
       if (q && q.cnyPerGram && q.cnGold && q.cnGold.price) {
         var ratio = q.cnyPerGram / q.cnGold.price;
         pts = pts.map(function (p) { return { t: p.t, c: p.c * ratio }; });
+      }
+      // 末端接上实时国际折算价，休市后曲线不再“平掉”
+      if (q && q.cnyPerGram && pts.length) {
+        var nd = new Date();
+        var nowStr = nd.getFullYear() + '-' + pad(nd.getMonth() + 1) + '-' +
+          pad(nd.getDate()) + ' ' + pad(nd.getHours()) + ':' + pad(nd.getMinutes());
+        if (pts[pts.length - 1].t !== nowStr) {
+          pts = pts.concat([{ t: nowStr, c: q.cnyPerGram }]);
+        }
       }
     } else if (data.unit && data.unit !== '元/克') {
       // 日线为美元/盎司，按当前汇率折算成人民币/克
@@ -1742,12 +1816,21 @@
     }, state.interval);
   }
 
+  // 仅重绘当前走势图，不重新请求（用于末端实时价跟随）
+  function renderChartOnly() {
+    if (state.trends[state.tab]) renderChart();
+  }
+
   function scheduleTrend() {
     if (state.trendTimer) clearInterval(state.trendTimer);
     state.trendTimer = setInterval(function () {
       if (document.hidden) return;
-      fetchTrend(state.tab);
-    }, 60000);
+      updateIntradayTrend();
+      renderChartOnly();
+      state.trendTick = (state.trendTick || 0) + 1;
+      // 每 5 分钟（15s × 20）重新拉一次走势数据
+      if (state.tab !== 'intraday' && state.trendTick % 20 === 0) fetchTrend(state.tab);
+    }, 15000);
   }
 
   function switchTab(tab) {
@@ -1759,6 +1842,14 @@
     $('chart').style.display = 'block';
     var old = $('chartWrap').querySelector('.chart-empty');
     if (old) old.remove();
+
+    // 分时曲线走本地采集的国际折算价，不再请求沪金 K 线
+    if (tab === 'intraday') {
+      updateIntradayTrend();
+      if (state.trends.intraday) renderChart();
+      else renderChartEmpty('正在累积当日走势，稍候自动出曲线');
+      return;
+    }
 
     if (state.trends[tab]) {
       renderChart();
@@ -1831,13 +1922,16 @@
       }
     } catch (e) {}
 
+    state.ticks = loadTicks();
+    updateIntradayTrend();
+
     fetchQuote().then(scheduleQuote);
-    fetchTrend('intraday').then(function (ok) {
-      if (!ok) switchTab('month');
-    });
     // 后台补日线，供近一月/近一年与 AI 指标使用
     fetchTrend('month');
     scheduleTrend();
+
+    if (state.trends.intraday) renderChart();
+    else renderChartEmpty('正在累积当日走势，稍候自动出曲线');
   }
 
   if (document.readyState === 'loading') {
