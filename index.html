@@ -1222,8 +1222,47 @@
     return out;
   }
 
+  // 云端采集的国际金当日分时（GitHub Actions 定时生成静态 JSON）
+  async function fetchCloudIntraday() {
+    try {
+      var guard = withTimeout(8000);
+      var res = await fetch('/data/intraday.json?_=' + Date.now(), {
+        signal: guard.signal, cache: 'no-store'
+      });
+      guard.done();
+      if (!res.ok) return null;
+      var d = await res.json();
+      if (!d || !Array.isArray(d.pts) || d.pts.length < 2) return null;
+      var fx = d.fx || (state.quote && state.quote.usdcny);
+      if (!fx) return null;
+      var pts = d.pts.map(function (p) {
+        return { t: d.date + ' ' + p.t, c: (p.c / OZ_TO_G) * fx };
+      }).filter(function (p) { return isFinite(p.c); });
+      return pts.length >= 2 ? pts : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function fetchTrend(tab) {
     var type = tab === 'intraday' ? 'intraday' : 'daily';
+
+    // 分时优先用云端采集的国际金真实数据
+    if (tab === 'intraday') {
+      var cloudPts = await fetchCloudIntraday();
+      if (cloudPts) {
+        state.trends.intraday = {
+          points: cloudPts, unit: '元/克', kind: 'intl', label: '国际金 · 当日'
+        };
+        if (state.tab === tab) {
+          $('chart').style.display = 'block';
+          var oe = $('chartWrap').querySelector('.chart-empty');
+          if (oe) oe.remove();
+          renderChart();
+        }
+        return true;
+      }
+    }
 
     try {
       var guard = withTimeout(10000);
