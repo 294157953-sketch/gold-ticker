@@ -1132,10 +1132,6 @@
       ? (d.cnyPerGram ? '直连 · 折算价' : '直连模式')
       : (errs.length ? errs.length + ' 项降级' : '多源正常'));
 
-    // 记录当日实时点，供分时曲线使用
-    var tickPrice = d.cnyPerGram || mainPrice;
-    if (tickPrice) recordTick(tickPrice);
-
     // 汇率到位后，重绘一次日线图，避免先按美元/盎司渲染
     if (!state.fxApplied && d.usdcny && state.trends[state.tab]) {
       state.fxApplied = true;
@@ -1825,11 +1821,10 @@
     if (state.trendTimer) clearInterval(state.trendTimer);
     state.trendTimer = setInterval(function () {
       if (document.hidden) return;
-      updateIntradayTrend();
       renderChartOnly();
       state.trendTick = (state.trendTick || 0) + 1;
       // 每 5 分钟（15s × 20）重新拉一次走势数据
-      if (state.tab !== 'intraday' && state.trendTick % 20 === 0) fetchTrend(state.tab);
+      if (state.trendTick % 20 === 0) fetchTrend(state.tab);
     }, 15000);
   }
 
@@ -1842,14 +1837,6 @@
     $('chart').style.display = 'block';
     var old = $('chartWrap').querySelector('.chart-empty');
     if (old) old.remove();
-
-    // 分时曲线走本地采集的国际折算价，不再请求沪金 K 线
-    if (tab === 'intraday') {
-      updateIntradayTrend();
-      if (state.trends.intraday) renderChart();
-      else renderChartEmpty('正在累积当日走势，稍候自动出曲线');
-      return;
-    }
 
     if (state.trends[tab]) {
       renderChart();
@@ -1922,16 +1909,13 @@
       }
     } catch (e) {}
 
-    state.ticks = loadTicks();
-    updateIntradayTrend();
-
     fetchQuote().then(scheduleQuote);
+    fetchTrend('intraday').then(function (ok) {
+      if (!ok) switchTab('month');
+    });
     // 后台补日线，供近一月/近一年与 AI 指标使用
     fetchTrend('month');
     scheduleTrend();
-
-    if (state.trends.intraday) renderChart();
-    else renderChartEmpty('正在累积当日走势，稍候自动出曲线');
   }
 
   if (document.readyState === 'loading') {
