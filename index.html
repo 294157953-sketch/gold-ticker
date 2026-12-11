@@ -704,6 +704,34 @@
     }
     return {
       code: 'AU0', name: '沪金主力', price: price, prevClose: prevClose,
+      open: (function () {
+        var bars = [];
+        for (var j = kline.length - 1; j >= 0; j--) {
+          if (String(kline[j].d).slice(0, 10) !== lastDay) break;
+          bars.push(kline[j]);
+        }
+        if (!bars.length) return null;
+        var o = parseFloat(bars[bars.length - 1].o);
+        return isFinite(o) ? o : null;
+      })(),
+      high: (function () {
+        var hi = null;
+        for (var j = kline.length - 1; j >= 0; j--) {
+          if (String(kline[j].d).slice(0, 10) !== lastDay) break;
+          var h = parseFloat(kline[j].h);
+          if (isFinite(h)) hi = hi === null ? h : Math.max(hi, h);
+        }
+        return hi;
+      })(),
+      low: (function () {
+        var lo = null;
+        for (var j = kline.length - 1; j >= 0; j--) {
+          if (String(kline[j].d).slice(0, 10) !== lastDay) break;
+          var l = parseFloat(kline[j].l);
+          if (isFinite(l)) lo = lo === null ? l : Math.min(lo, l);
+        }
+        return lo;
+      })(),
       chgPct: (prevClose && prevClose !== 0) ? ((price - prevClose) / prevClose) * 100 : null,
       ts: last.d, approx: true
     };
@@ -1401,6 +1429,13 @@
     });
   }
 
+  // 无后端时（本地文件 / GitHub Pages）直接使用内置配置，资讯缺失但不影响分析
+  var AI_FALLBACK = {
+    endpoint: 'https://api.deepseek.com/chat/completions',
+    model: 'deepseek-v4-pro',
+    key: 'sk-6b563f2329294a018ddbb181dec02be3'
+  };
+
   async function runAI() {
     if (state.aiRunning) return;
     if (!state.quote) {
@@ -1425,7 +1460,8 @@
         }
       } catch (e) { /* 资讯失败不阻断分析 */ }
 
-      if (!cfg || !cfg.key) throw new Error('NO_PROXY');
+      // 拿不到资讯代理时退到内置配置，仍可基于行情与技术面分析
+      if (!cfg || !cfg.key) cfg = AI_FALLBACK;
 
       // 2) 组装提示词
       var tech = computeTech() || {};
