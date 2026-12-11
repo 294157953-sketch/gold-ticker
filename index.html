@@ -1222,6 +1222,38 @@
     return out;
   }
 
+  // 东财 COMEX 黄金主连当日分钟线（真实国际金，CORS 已放行）
+  async function fetchEastmoneyIntl() {
+    try {
+      var guard = withTimeout(9000);
+      var res = await fetch(
+        'https://push2.eastmoney.com/api/qt/stock/trends2/get' +
+        '?secid=101.GC00Y&fields1=f1,f2,f3&fields2=f51,f53&ndays=1',
+        { signal: guard.signal, cache: 'no-store' }
+      );
+      guard.done();
+      if (!res.ok) return null;
+      var d = await res.json();
+      var rows = (d && d.data && d.data.trends) || [];
+      if (rows.length < 5) return null;
+
+      var fx = (state.quote && state.quote.usdcny) || null;
+      if (!fx) return null;
+
+      var out = [];
+      for (var i = 0; i < rows.length; i++) {
+        var parts = String(rows[i]).split(',');
+        var m = String(parts[0] || '').match(/\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/);
+        var usd = parseFloat(parts[1]);
+        if (!m || !isFinite(usd)) continue;
+        out.push({ t: m[0], c: (usd / OZ_TO_G) * fx });
+      }
+      return out.length >= 5 ? out : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   // 云端采集的国际金当日分时（GitHub Actions 定时生成静态 JSON）
   async function fetchCloudIntraday() {
     try {
@@ -1247,8 +1279,21 @@
   async function fetchTrend(tab) {
     var type = tab === 'intraday' ? 'intraday' : 'daily';
 
-    // 分时优先用云端采集的国际金真实数据
+    // 分时优先取真实国际金：东财直连 → 云端采集 → 沪金折算兜底
     if (tab === 'intraday') {
+      var emPts = await fetchEastmoneyIntl();
+      if (emPts) {
+        state.trends.intraday = {
+          points: emPts, unit: '元/克', kind: 'intl', label: '国际金 · 当日'
+        };
+        if (state.tab === tab) {
+          $('chart').style.display = 'block';
+          var oe0 = $('chartWrap').querySelector('.chart-empty');
+          if (oe0) oe0.remove();
+          renderChart();
+        }
+        return true;
+      }
       var cloudPts = await fetchCloudIntraday();
       if (cloudPts) {
         state.trends.intraday = {
