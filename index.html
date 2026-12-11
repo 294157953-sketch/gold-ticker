@@ -152,6 +152,18 @@
   .hero-chg[data-dir="down"] { background: rgba(18, 160, 92, .1); color: var(--down); }
   .hero-chg .arrow { font-size: 12px; line-height: 1; }
 
+  .hero-sub {
+    margin-top: 9px;
+    font-size: 12.5px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .hero-sub b { font-weight: 500; color: var(--text-2); }
+
   .hero-meta {
     margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line);
     display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
@@ -467,7 +479,7 @@
 
   <!-- 主价格 -->
   <section class="card hero">
-    <div class="hero-label"><span id="heroName">沪金 Au99.99</span><span class="tag" id="heroTag">积存金参考</span></div>
+    <div class="hero-label"><span id="heroName">国际金价折算</span><span class="tag" id="heroTag">买入参考</span></div>
     <div class="hero-price">
       <span class="cur">¥</span><span id="goldPrice">--</span><span class="unit">元/克</span>
     </div>
@@ -475,6 +487,10 @@
       <span class="arrow" id="chgArrow">–</span>
       <span id="chgVal">--</span>
       <span id="chgPct" style="opacity:.85">--</span>
+    </div>
+    <div class="hero-sub">
+      <span>伦敦金现货 <b id="usdPrice">--</b> 美元/盎司</span>
+      <span id="intlClock"></span>
     </div>
     <div class="hero-meta">
       <div><em>昨收</em><b id="prevClose">--</b></div>
@@ -487,9 +503,9 @@
   <!-- 三指标 -->
   <section class="card metrics">
     <div class="metric">
-      <em>伦敦金 美元/盎司</em>
-      <b id="mIntl">--</b>
-      <span id="mIntlPct">--</span>
+      <em id="mCnName">沪金 Au99.99</em>
+      <b id="mCn">--</b>
+      <span id="mCnPct">--</span>
     </div>
     <div class="metric">
       <em>美元指数 DXY</em>
@@ -859,28 +875,48 @@
     var dxy = d.dxy || null;
     var cnh = d.cnh || null;
 
-    // 主价格：优先国内交易所报价，缺失则用伦敦金折算
-    var mainPrice = g && g.price ? g.price : d.cnyPerGram;
+    // 主价格：国际金价折算成人民币/克，作为买入参考
+    var fx = d.usdcny;
+    var toGram = function (v) {
+      if (v === null || v === undefined || !isFinite(v)) return null;
+      return fx ? (v / OZ_TO_G) * fx : null;
+    };
+
+    var mainPrice = d.cnyPerGram || (g && g.price) || null;
     setText('goldPrice', mainPrice ? fmt(mainPrice, 2) : '--');
 
-    // 明确标注当前价格口径，避免与银行积存金报价混淆
-    if (g && g.code === 'AU0') {
+    // 口径标注
+    if (d.cnyPerGram) {
+      setText('heroName', '国际金价折算');
+      setText('heroTag', '买入参考');
+    } else if (g && g.code === 'AU0') {
       setText('heroName', '沪金主力 · 期货');
       setText('heroTag', '近似现货');
     } else if (g && g.price) {
       setText('heroName', '沪金 Au99.99');
       setText('heroTag', '现货');
     } else {
-      setText('heroName', '伦敦金折算');
-      setText('heroTag', '人民币');
+      setText('heroName', '金价');
+      setText('heroTag', '—');
     }
 
-    var chgPct = g && g.chgPct !== undefined && g.chgPct !== null
-      ? g.chgPct
-      : (intl ? intl.chgPct : null);
+    // 伦敦金原价
+    setText('usdPrice', intl && intl.price ? fmt(intl.price, 2) : '--');
+    if (intl && intl.quoteTs) {
+      var qd = new Date(intl.quoteTs);
+      if (!isNaN(qd.getTime())) setText('intlClock', '报价 ' + clockText(qd));
+    }
+
+    // 涨跌跟随主价口径（国际金）
+    var chgPct = (intl && intl.chgPct !== null && intl.chgPct !== undefined)
+      ? intl.chgPct
+      : (g ? g.chgPct : null);
     var chgAbs = null;
-    if (g && g.chg !== undefined && g.chg !== null) chgAbs = g.chg;
-    else if (mainPrice && chgPct !== null && chgPct !== undefined) {
+    if (d.cnyPerGram && intl && intl.prevClose) {
+      var prevGram = toGram(intl.prevClose);
+      if (prevGram) chgAbs = d.cnyPerGram - prevGram;
+    }
+    if (chgAbs === null && mainPrice && chgPct !== null && chgPct !== undefined) {
       chgAbs = mainPrice - mainPrice / (1 + chgPct / 100);
     }
 
@@ -891,10 +927,21 @@
     setText('chgVal', fmtSigned(chgAbs, 2));
     setText('chgPct', fmtPct(chgPct));
 
-    setText('prevClose', g && g.prevClose ? fmt(g.prevClose, 2) : '--');
-    setText('openP', g && g.open ? fmt(g.open, 2) : '--');
-    setText('highP', g && g.high ? fmt(g.high, 2) : '--');
-    setText('lowP', g && g.low ? fmt(g.low, 2) : '--');
+    // 四个价位统一到人民币/克
+    var sPrev = null, sOpen = null, sHigh = null, sLow = null;
+    if (d.cnyPerGram && intl) {
+      sPrev = toGram(intl.prevClose);
+      sOpen = toGram(intl.open);
+      sHigh = toGram(intl.high);
+      sLow = toGram(intl.low);
+    }
+    if (sPrev === null && g) {
+      sPrev = g.prevClose; sOpen = g.open; sHigh = g.high; sLow = g.low;
+    }
+    setText('prevClose', sPrev ? fmt(sPrev, 2) : '--');
+    setText('openP', sOpen ? fmt(sOpen, 2) : '--');
+    setText('highP', sHigh ? fmt(sHigh, 2) : '--');
+    setText('lowP', sLow ? fmt(sLow, 2) : '--');
 
     if (prevShown !== null && mainPrice) {
       var el = $('goldPrice');
@@ -904,9 +951,15 @@
     }
     prevShown = mainPrice;
 
-    // 三指标
-    setText('mIntl', intl && intl.price ? fmt(intl.price, 2) : '--');
-    setMetricPct('mIntlPct', intl ? intl.chgPct : null);
+    // 指标条：沪金现货 / 美元指数 / 离岸人民币
+    if (g && g.price) {
+      setText('mCn', fmt(g.price, 2));
+      setMetricPct('mCnPct', g.chgPct);
+      setText('mCnName', g.code === 'AU0' ? '沪金主力 · 期货' : '沪金 Au99.99');
+    } else {
+      setText('mCn', '--');
+      setMetricPct('mCnPct', null);
+    }
 
     setText('mDxy', dxy && dxy.price ? fmt(dxy.price, 3) : '--');
     setMetricPct('mDxyPct', dxy ? dxy.chgPct : null);
@@ -952,7 +1005,7 @@
 
     setText('updTime', clockText(new Date(d.ts || Date.now())) + ' 更新');
     setText('srcNote', d.channel === 'direct'
-      ? (g && g.code === 'AU0' ? '直连 · 期货参考价' : '直连模式')
+      ? (d.cnyPerGram ? '直连 · 折算价' : '直连模式')
       : (errs.length ? errs.length + ' 项降级' : '多源正常'));
 
     // 汇率到位后，重绘一次日线图，避免先按美元/盎司渲染
