@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F5F7FA">
+<title>金价实时</title>
+<style>
+  :root {
+    --orange: #FF6B00;
+    --orange-soft: rgba(255, 107, 0, .09);
+    --bg: #F5F7FA;
+    --bg-grad: radial-gradient(120% 90% at 50% 0%, #FFF7F0 0%, #F5F7FA 46%);
+    --card: #FFFFFF;
+    --text: #1A1D24;
+    --text-2: #5B6472;
+    --text-3: #98A1B0;
+    --line: #EBEFF5;
+    --up: #E8342A;
+    --down: #12A05C;
+    --flat: #8A93A3;
+    --radius: 16px;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 20px rgba(16, 24, 40, .06);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12141A;
+      --bg-grad: radial-gradient(120% 90% at 50% 0%, #1E1A16 0%, #12141A 46%);
+      --card: #1B1E26;
+      --text: #F2F4F7;
+      --text-2: #A8B2C2;
+      --text-3: #6E7889;
+      --line: #262B36;
+      --up: #FF5B52;
+      --down: #23C378;
+      --flat: #6E7889;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .28);
+      --orange-soft: rgba(255, 107, 0, .14);
+    }
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+
+  body {
+    background: var(--bg);
+    background-image: var(--bg-grad);
+    background-attachment: fixed;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    justify-content: center;
+    padding: 28px 16px 40px;
+  }
+
+  .app {
+    width: 100%;
+    max-width: 520px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 2px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: .01em; }
+
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--text-3); flex: none; transition: background .3s;
+  }
+  .dot[data-state="live"] {
+    background: var(--down);
+    box-shadow: 0 0 0 3px rgba(18, 160, 92, .14);
+    animation: breathe 2.4s ease-in-out infinite;
+  }
+  .dot[data-state="partial"] { background: #E8A317; box-shadow: 0 0 0 3px rgba(232, 163, 23, .16); }
+  .dot[data-state="down"] { background: var(--up); box-shadow: 0 0 0 3px rgba(232, 52, 42, .16); }
+
+  @keyframes breathe {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(18, 160, 92, .14); }
+    50% { box-shadow: 0 0 0 6px rgba(18, 160, 92, .04); }
+  }
+
+  .clock {
+    font-size: 12px; color: var(--text-3);
+    font-variant-numeric: tabular-nums; letter-spacing: .02em;
+  }
+
+  /* ---------- 卡片 ---------- */
+  .card {
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    border: 1px solid var(--line);
+  }
+
+  /* ---------- 主价格 ---------- */
+  .hero { padding: 20px 22px 18px; }
+
+  .hero-label {
+    font-size: 12px; color: var(--text-3);
+    display: flex; align-items: center; gap: 6px; margin-bottom: 10px;
+  }
+  .hero-label::before {
+    content: ""; width: 3px; height: 12px;
+    border-radius: 2px; background: var(--orange); flex: none;
+  }
+  .hero-label .tag {
+    margin-left: auto; font-size: 10.5px; padding: 2px 7px;
+    border-radius: 5px; background: var(--orange-soft); color: var(--orange);
+    font-weight: 500;
+  }
+
+  .hero-price {
+    display: flex; align-items: baseline; gap: 3px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.025em; line-height: 1.05;
+  }
+  .hero-price .cur {
+    font-size: 24px; font-weight: 500; color: var(--text-2); margin-right: 1px;
+  }
+  .hero-price #goldPrice { font-size: 52px; font-weight: 600; }
+  .hero-price .unit {
+    font-size: 13px; color: var(--text-3); margin-left: 7px;
+    letter-spacing: 0; font-weight: 400;
+  }
+
+  .hero-chg {
+    margin-top: 12px; display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 11px; border-radius: 8px; font-size: 14px; font-weight: 600;
+    font-variant-numeric: tabular-nums; background: var(--orange-soft);
+    color: var(--text-2); transition: background .28s, color .28s;
+  }
+  .hero-chg[data-dir="up"] { background: rgba(232, 52, 42, .09); color: var(--up); }
+  .hero-chg[data-dir="down"] { background: rgba(18, 160, 92, .1); color: var(--down); }
+  .hero-chg .arrow { font-size: 12px; line-height: 1; }
+
+  .hero-meta {
+    margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .hero-meta div { display: flex; flex-direction: column; gap: 3px; }
+  .hero-meta em { font-style: normal; font-size: 11px; color: var(--text-3); }
+  .hero-meta b {
+    font-size: 13px; font-weight: 500;
+    font-variant-numeric: tabular-nums; color: var(--text);
+  }
+
+  /* ---------- 三指标条 ---------- */
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 12px 6px;
+  }
+  .metric {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    position: relative; padding: 0 4px;
+  }
+  .metric + .metric::before {
+    content: ""; position: absolute; left: 0; top: 3px; bottom: 3px;
+    width: 1px; background: var(--line);
+  }
+  .metric em {
+    font-style: normal; font-size: 10.5px; color: var(--text-3);
+    white-space: nowrap;
+  }
+  .metric b {
+    font-size: 15px; font-weight: 600;
+    font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  }
+  .metric span {
+    font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-3);
+  }
+  .metric span[data-dir="up"] { color: var(--up); }
+  .metric span[data-dir="down"] { color: var(--down); }
+
+  /* ---------- AI 建议 ---------- */
+  .ai-card {
+    padding: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .ai-head {
+    display: flex; align-items: center; gap: 7px;
+    padding: 13px 16px 11px;
+  }
+  .ai-head .spark {
+    width: 18px; height: 18px; border-radius: 6px;
+    background: linear-gradient(135deg, #FF9F45, #FF6B00);
+    display: grid; place-items: center; flex: none;
+    color: #fff; font-size: 11px; font-weight: 700;
+  }
+  .ai-head h2 { font-size: 13px; font-weight: 600; }
+  .ai-head .ai-meta {
+    margin-left: auto; font-size: 10.5px; color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ai-body { padding: 0 16px 15px; }
+
+  .ai-empty {
+    display: flex; align-items: center; gap: 12px;
+  }
+  .ai-empty p {
+    font-size: 12px; color: var(--text-3); flex: 1; line-height: 1.5;
+  }
+
+  .btn-ai {
+    flex: none;
+    border: 0; border-radius: 9px; cursor: pointer;
+    background: linear-gradient(135deg, #FF8A2B, #FF6B00);
+    color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 600;
+    padding: 9px 16px; transition: all .2s;
+    box-shadow: 0 2px 8px rgba(255, 107, 0, .24);
+    white-space: nowrap;
+  }
+  .btn-ai:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255, 107, 0, .3); }
+  .btn-ai:active { transform: translateY(0); }
+  .btn-ai:disabled {
+    background: var(--line); color: var(--text-3);
+    box-shadow: none; cursor: not-allowed; transform: none;
+  }
+
+  .btn-ghost {
+    border: 1px solid var(--line); background: transparent; color: var(--text-2);
+    font-family: inherit; font-size: 11.5px; padding: 6px 12px;
+    border-radius: 8px; cursor: pointer; transition: all .2s;
+  }
+  .btn-ghost:hover { color: var(--orange); border-color: var(--orange); }
+
+  .ai-loading {
+    display: flex; align-items: center; gap: 9px;
+    font-size: 12.5px; color: var(--text-2); padding: 6px 0;
+  }
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid var(--line); border-top-color: var(--orange);
+    animation: spin .8s linear infinite; flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .ai-result { padding-top: 2px; }
+
+  .ai-verdict {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+  }
+  .verdict-badge {
+    font-size: 17px; font-weight: 700; letter-spacing: .01em;
+    padding: 6px 14px; border-radius: 10px; flex: none;
+  }
+  .verdict-badge[data-action="buy"] { background: rgba(232, 52, 42, .1); color: var(--up); }
+  .verdict-badge[data-action="sell"] { background: rgba(18, 160, 92, .12); color: var(--down); }
+  .verdict-badge[data-action="hold"] { background: rgba(138, 147, 163, .14); color: var(--text-2); }
+
+  .verdict-side {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  }
+  .verdict-side .conf {
+    font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums;
+  }
+  .conf-bar {
+    width: 74px; height: 3px; border-radius: 2px;
+    background: var(--line); overflow: hidden;
+  }
+  .conf-bar i {
+    display: block; height: 100%; border-radius: 2px;
+    background: var(--orange); transition: width .5s ease;
+  }
+
+  .ai-advice {
+    font-size: 13.5px;
+    line-height: 1.78;
+    color: var(--text);
+    margin: 0 0 13px;
+    letter-spacing: .01em;
+    font-weight: 500;
+  }
+
+  .ai-block { margin-bottom: 11px; }
+  .ai-block:last-child { margin-bottom: 0; }
+  .ai-block h3 {
+    font-size: 11px; font-weight: 600; color: var(--text-3);
+    margin-bottom: 6px; letter-spacing: .02em;
+  }
+  .ai-list { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .ai-list li {
+    font-size: 12.5px; line-height: 1.55; color: var(--text-2);
+    padding-left: 13px; position: relative;
+  }
+  .ai-list li::before {
+    content: ""; position: absolute; left: 0; top: 7px;
+    width: 4px; height: 4px; border-radius: 50%; background: var(--text-3);
+  }
+  .ai-list.risk li::before { background: #E8A317; }
+
+  .ai-levels {
+    display: flex; gap: 8px; margin: 12px 0 10px;
+  }
+  .level {
+    flex: 1; background: var(--bg); border-radius: 9px; padding: 8px 10px;
+  }
+  .level em {
+    font-style: normal; font-size: 10.5px; color: var(--text-3);
+    display: block; margin-bottom: 2px;
+  }
+  .level b {
+    font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+
+  .ai-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding-top: 10px; border-top: 1px solid var(--line); margin-top: 4px;
+  }
+  .disclaimer {
+    font-size: 10px; color: var(--text-3); line-height: 1.5; flex: 1;
+  }
+
+  .ai-error {
+    font-size: 12px; color: var(--up); padding: 4px 0 8px; line-height: 1.5;
+  }
+
+  /* ---------- 图表 ---------- */
+  .chart-card { padding: 14px 16px 12px; }
+
+  .chart-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 6px; gap: 8px;
+  }
+
+  .tabs {
+    display: inline-flex; background: var(--bg);
+    padding: 3px; border-radius: 9px; gap: 2px;
+  }
+  .tabs button {
+    border: 0; background: transparent; color: var(--text-3);
+    font-size: 12px; font-family: inherit; padding: 5px 11px;
+    border-radius: 7px; cursor: pointer; transition: all .2s; font-weight: 500;
+    white-space: nowrap;
+  }
+  .tabs button.active {
+    background: var(--card); color: var(--text);
+    box-shadow: 0 1px 3px rgba(16, 24, 40, .1);
+  }
+
+  .chart-label {
+    font-size: 11px; color: var(--text-3);
+    font-variant-numeric: tabular-nums; text-align: right; min-width: 0;
+  }
+
+  .chart-wrap { position: relative; margin: 2px 0 0; touch-action: pan-y; }
+  #chart { display: block; width: 100%; height: 176px; overflow: visible; }
+
+  .tooltip {
+    position: absolute; pointer-events: none; opacity: 0;
+    transform: translate(-50%, -100%);
+    background: var(--text); color: var(--card);
+    font-size: 11px; line-height: 1.45; padding: 5px 8px;
+    border-radius: 7px; white-space: nowrap;
+    font-variant-numeric: tabular-nums; transition: opacity .12s; z-index: 5;
+  }
+  .tooltip.on { opacity: 1; }
+  .tooltip .tt-t { opacity: .65; font-size: 10.5px; }
+  .tooltip .tt-v { font-weight: 600; }
+
+  .chart-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--text-3);
+    font-variant-numeric: tabular-nums; padding: 2px 0;
+    gap: 8px;
+  }
+  .chart-empty {
+    height: 176px; display: flex; align-items: center; justify-content: center;
+    color: var(--text-3); font-size: 12px;
+  }
+
+  /* ---------- 小卡片 ---------- */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .mini { padding: 14px 16px; }
+  .mini-title { font-size: 11.5px; color: var(--text-3); margin-bottom: 7px; }
+  .mini-price {
+    display: flex; align-items: baseline; gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .mini-price span { font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+  .mini-price em { font-style: normal; font-size: 11px; color: var(--text-3); }
+  .mini-chg { margin-top: 5px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-3); }
+  .mini-chg[data-dir="up"] { color: var(--up); }
+  .mini-chg[data-dir="down"] { color: var(--down); }
+
+  /* ---------- 底栏 ---------- */
+  .foot {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 2px 4px; gap: 10px; flex-wrap: wrap;
+  }
+  .foot-left {
+    font-size: 11px; color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    display: flex; align-items: center; gap: 5px; min-width: 0;
+  }
+  .foot-left .sep { opacity: .5; }
+  .foot-right { display: flex; align-items: center; gap: 6px; }
+
+  select#interval {
+    font-family: inherit; font-size: 11px; color: var(--text-2);
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 7px; padding: 4px 6px; cursor: pointer; outline: none;
+  }
+
+  .btn-icon {
+    width: 26px; height: 26px; display: grid; place-items: center;
+    border: 1px solid var(--line); background: var(--card); color: var(--text-2);
+    border-radius: 7px; font-size: 13px; cursor: pointer; transition: all .2s;
+  }
+  .btn-icon:hover { color: var(--orange); border-color: var(--orange); }
+  .btn-icon:active { transform: scale(.94); }
+  .btn-icon.spin { animation: spin .7s linear; }
+
+  @keyframes flashUp { 0% { color: var(--up); } 100% { color: var(--text); } }
+  @keyframes flashDown { 0% { color: var(--down); } 100% { color: var(--text); } }
+  .flash-up { animation: flashUp .7s ease-out; }
+  .flash-down { animation: flashDown .7s ease-out; }
+
+  @media (max-width: 420px) {
+    body { padding: 18px 12px 32px; }
+    .hero { padding: 18px 18px 16px; }
+    .hero-price #goldPrice { font-size: 44px; }
+    .hero-meta { grid-template-columns: repeat(2, 1fr); row-gap: 10px; }
+    .grid { grid-template-columns: 1fr; }
+    .metric b { font-size: 13.5px; }
+    .metric em { font-size: 10px; }
+    .tabs button { padding: 5px 9px; font-size: 11.5px; }
+    .chart-label { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="statusDot" data-state="pending"></span>
+      <h1>金价实时</h1>
+    </div>
+    <div class="clock" id="clock">--:--:--</div>
+  </header>
+
+  <!-- 主价格 -->
+  <section class="card hero">
+    <div class="hero-label">沪金 Au99.99<span class="tag" id="heroTag">积存金参考</span></div>
+    <div class="hero-price">
+      <span class="cur">¥</span><span id="goldPrice">--</span><span class="unit">元/克</span>
+    </div>
+    <div class="hero-chg" id="heroChg" data-dir="flat">
+      <span class="arrow" id="chgArrow">–</span>
+      <span id="chgVal">--</span>
+      <span id="chgPct" style="opacity:.85">--</span>
+    </div>
+    <div class="hero-meta">
+      <div><em>昨收</em><b id="prevClose">--</b></div>
+      <div><em>今开</em><b id="openP">--</b></div>
+      <div><em>最高</em><b id="highP">--</b></div>
+      <div><em>最低</em><b id="lowP">--</b></div>
+    </div>
+  </section>
+
+  <!-- 三指标 -->
+  <section class="card metrics">
+    <div class="metric">
+      <em>伦敦金 美元/盎司</em>
+      <b id="mIntl">--</b>
+      <span id="mIntlPct">--</span>
+    </div>
+    <div class="metric">
+      <em>美元指数 DXY</em>
+      <b id="mDxy">--</b>
+      <span id="mDxyPct">--</span>
+    </div>
+    <div class="metric">
+      <em>离岸人民币</em>
+      <b id="mCnh">--</b>
+      <span id="mCnhPct">--</span>
+    </div>
+  </section>
+
+  <!-- AI 建议 -->
+  <section class="card ai-card" id="aiCard">
+    <div class="ai-head">
+      <span class="spark">AI</span>
+      <h2>操作建议</h2>
+      <span class="ai-meta" id="aiMeta">人工触发</span>
+    </div>
+    <div class="ai-body" id="aiBody">
+      <div class="ai-empty" id="aiEmpty">
+        <p>结合实时行情、均线位置与今日资讯，由大模型判断当前适合买入还是卖出。</p>
+        <button class="btn-ai" id="aiBtn">生成分析</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 走势 -->
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div class="tabs" id="tabs">
+        <button data-tab="intraday" class="active">分时</button>
+        <button data-tab="month">近一月</button>
+        <button data-tab="year">近一年</button>
+      </div>
+      <div class="chart-label" id="chartLabel">加载中</div>
+    </div>
+    <div class="chart-wrap" id="chartWrap">
+      <svg id="chart" viewBox="0 0 520 176" preserveAspectRatio="none"></svg>
+      <div class="tooltip" id="tooltip"></div>
+    </div>
+    <div class="chart-foot">
+      <span id="chartRange">--</span>
+      <span id="chartDelta"></span>
+    </div>
+  </section>
+
+  <!-- 其他数据 -->
+  <section class="grid">
+    <div class="card mini">
+      <div class="mini-title">国际白银</div>
+      <div class="mini-price"><span id="agPrice">--</span><em>美元/盎司</em></div>
+      <div class="mini-chg" id="agChg">--</div>
+    </div>
+    <div class="card mini">
+      <div class="mini-title">国内较国际换算价</div>
+      <div class="mini-price"><span id="premium">--</span><em>元/克</em></div>
+      <div class="mini-chg" id="premiumNote">--</div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="foot-left">
+      <span id="updTime">--</span>
+      <span class="sep">·</span>
+      <span id="srcNote">连接中</span>
+    </div>
+    <div class="foot-right">
+      <select id="interval" aria-label="刷新频率">
+        <option value="5000">5 秒</option>
+        <option value="10000" selected>10 秒</option>
+        <option value="30000">30 秒</option>
+        <option value="60000">60 秒</option>
+      </select>
+      <button class="btn-icon" id="refreshBtn" title="立即刷新" aria-label="立即刷新">↻</button>
+    </div>
+  </footer>
+
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var OZ_TO_G = 31.1034768;
+  var LS_KEY = 'gold-ticker:last-quote';
+  var LS_INTERVAL = 'gold-ticker:interval';
+  var SS_AI = 'gold-ticker:ai';
+
+  var state = {
+    quote: null,
+    tab: 'intraday',
+    trends: { intraday: null, daily: null },
+    interval: 10000,
+    quoteTimer: null,
+    trendTimer: null,
+    inflight: false,
+    aiRunning: false,
+    aiResult: null,
+    raw: {}
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------------- 格式化 ---------------- */
+  function fmt(n, digits) {
+    if (n === null || n === undefined || !isFinite(n)) return '--';
+    return Number(n).toLocaleString('zh-CN', {
+      minimumFractionDigits: digits === undefined ? 2 : digits,
+      maximumFractionDigits: digits === undefined ? 2 : digits
+    });
+  }
+  function fmtPct(n) {
+    if (n === null || n === undefined || !isFinite(n)) return '--';
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  }
+  function fmtSigned(n, digits) {
+    if (n === null || n === undefined || !isFinite(n)) return '--';
+    return (n > 0 ? '+' : '') + fmt(n, digits === undefined ? 2 : digits);
+  }
+  function dirOf(n) {
+    if (n === null || n === undefined || !isFinite(n) || n === 0) return 'flat';
+    return n > 0 ? 'up' : 'down';
+  }
+  function arrowOf(n) {
+    if (n === null || n === undefined || !isFinite(n) || n === 0) return '–';
+    return n > 0 ? '▲' : '▼';
+  }
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  function clockText(d) {
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  function setText(id, v) {
+    var el = $(id);
+    if (el && el.textContent !== v) el.textContent = v;
+  }
+  function shortTime(s) {
+    if (!s) return '';
+    var m = String(s).match(/(\d{1,2}:\d{2})/);
+    return m ? m[1] : String(s);
+  }
+
+  /* ---------------- 抓取工具 ---------------- */
+  function withTimeout(ms) {
+    var ctrl = new AbortController();
+    var t = setTimeout(function () { ctrl.abort(); }, ms);
+    return { signal: ctrl.signal, done: function () { clearTimeout(t); } };
+  }
+
+  // 新浪行情接口为 JSONP（硬编码 var t=），不受跨域限制。
+  var jsonpLock = Promise.resolve();
+  function loadJsonp(url) {
+    var run = jsonpLock.then(function () {
+      return new Promise(function (resolve, reject) {
+        window.t = undefined;
+        var s = document.createElement('script');
+        s.src = url + '&_=' + Date.now();
+        var timer = setTimeout(function () { done(); reject(new Error('jsonp timeout')); }, 10000);
+        function done() {
+          clearTimeout(timer);
+          if (s.parentNode) s.parentNode.removeChild(s);
+        }
+        s.onload = function () {
+          var data = window.t;
+          done();
+          if (data === undefined || data === null) reject(new Error('jsonp empty'));
+          else resolve(data);
+        };
+        s.onerror = function () { done(); reject(new Error('jsonp load error')); };
+        document.head.appendChild(s);
+      });
+    });
+    jsonpLock = run.catch(function () {});
+    return run;
+  }
+
+  var SINA_JSONP = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/';
+
+  function safeJson(url, signal) {
+    return fetch(url, { signal: signal })
+      .then(function (r) { return r.json(); })
+      .catch(function () { return null; });
+  }
+  function safeJsonp(url) {
+    return loadJsonp(url).catch(function () { return null; });
+  }
+
+  /* ---------------- 行情 ---------------- */
+  async function fetchQuoteApi() {
+    var guard = withTimeout(9000);
+    try {
+      var res = await fetch('/api/quote', { cache: 'no-store', signal: guard.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      if (!data || !data.ok) throw new Error('no data');
+      data.channel = 'api';
+      return data;
+    } finally {
+      guard.done();
+    }
+  }
+
+  function cnFromKline(kline) {
+    if (!kline || !kline.length) return null;
+    var last = kline[kline.length - 1];
+    var price = parseFloat(last.c);
+    if (!isFinite(price)) return null;
+    var lastDay = String(last.d).slice(0, 10);
+    var prevClose = null;
+    for (var i = kline.length - 2; i >= 0; i--) {
+      if (String(kline[i].d).slice(0, 10) !== lastDay) {
+        var v = parseFloat(kline[i].c);
+        if (isFinite(v)) prevClose = v;
+        break;
+      }
+    }
+    return {
+      code: 'AU0', name: '沪金主力', price: price, prevClose: prevClose,
+      chgPct: (prevClose && prevClose !== 0) ? ((price - prevClose) / prevClose) * 100 : null,
+      ts: last.d, approx: true
+    };
+  }
+
+  // 美元指数按 ICE 权重公式，由六种货币汇率推算（用于无后端时的降级展示）
+  function calcDxy(rates) {
+    if (!rates) return null;
+    var need = ['eur', 'jpy', 'gbp', 'cad', 'sek', 'chf'];
+    for (var i = 0; i < need.length; i++) {
+      if (!rates[need[i]] || !isFinite(rates[need[i]])) return null;
+    }
+    var eurusd = 1 / rates.eur;
+    var gbpusd = 1 / rates.gbp;
+    var v = 50.14348112 *
+      Math.pow(eurusd, -0.576) *
+      Math.pow(rates.jpy, 0.136) *
+      Math.pow(gbpusd, -0.119) *
+      Math.pow(rates.cad, 0.091) *
+      Math.pow(rates.sek, 0.042) *
+      Math.pow(rates.chf, 0.036);
+    return isFinite(v) ? v : null;
+  }
+
+  async function fetchQuoteDirect() {
+    var guard = withTimeout(12000);
+    try {
+      var res = await Promise.all([
+        safeJson('https://api.gold-api.com/price/XAU', guard.signal),
+        safeJson('https://api.gold-api.com/price/XAG', guard.signal),
+        safeJson('https://open.er-api.com/v6/latest/USD', guard.signal),
+        safeJsonp(SINA_JSONP + 'InnerFuturesNewService.getFewMinLine?symbol=AU0&type=5'),
+        safeJsonp(SINA_JSONP + 'GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU'),
+        safeJson('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json', guard.signal)
+      ]);
+
+      var xau = res[0] && parseFloat(res[0].price);
+      var xag = res[1] && parseFloat(res[1].price);
+      var fx = res[2] && res[2].rates && parseFloat(res[2].rates.CNY);
+      var cnKline = res[3];
+      var intlKline = res[4];
+      var rates = res[5] && res[5].usd;
+
+      if (cnKline) state.raw.au0 = cnKline;
+      if (intlKline) state.raw.xauDaily = intlKline;
+      if (!isFinite(xau)) throw new Error('国际金价获取失败');
+
+      var intl = { price: xau, src: 'gold-api', quoteTs: res[0].updatedAt || null };
+      if (intlKline && intlKline.length >= 2) {
+        var today = intlKline[intlKline.length - 1];
+        var yest = intlKline[intlKline.length - 2];
+        intl.prevClose = parseFloat(yest.close);
+        intl.open = parseFloat(today.open);
+        intl.high = parseFloat(today.high);
+        intl.low = parseFloat(today.low);
+      }
+      if (intl.prevClose) {
+        intl.chg = intl.price - intl.prevClose;
+        intl.chgPct = (intl.chg / intl.prevClose) * 100;
+      }
+
+      // 美元指数与离岸人民币：降级模式下由公开汇率源推算
+      var dxy = null;
+      var cnh = null;
+      if (rates) {
+        var d = calcDxy(rates);
+        if (d) dxy = { price: d, prevClose: null, chgPct: null, est: true };
+        if (rates.cnh) cnh = { price: rates.cnh, prevClose: null, chgPct: null, est: true };
+      }
+
+      // 汇率优先取离岸价，其次在岸
+      var useFx = (cnh && cnh.price) || (isFinite(fx) ? fx : null);
+
+      var cnGold = cnFromKline(cnKline);
+
+      return {
+        ok: true, ts: Date.now(), channel: 'direct',
+        intl: intl, cnGold: cnGold, cnTd: null, dxy: dxy, cnh: cnh,
+        silver: isFinite(xag) ? { price: xag } : null,
+        usdcny: useFx,
+        cnyPerGram: useFx ? (xau / OZ_TO_G) * useFx : null,
+        errors: ['直连模式']
+      };
+    } finally {
+      guard.done();
+    }
+  }
+
+  async function fetchQuote() {
+    if (state.inflight) return;
+    state.inflight = true;
+    try {
+      var data;
+      try {
+        data = await fetchQuoteApi();
+      } catch (e1) {
+        data = await fetchQuoteDirect();
+      }
+      state.quote = data;
+      try { localStorage.setItem(LS_KEY, JSON.stringify(data)); } catch (e) {}
+      renderQuote(data);
+    } catch (err) {
+      renderFailure(err);
+    } finally {
+      state.inflight = false;
+    }
+  }
+
+  /* ---------------- 渲染行情 ---------------- */
+  var prevShown = null;
+
+  function renderQuote(d) {
+    var g = d.cnGold || null;
+    var intl = d.intl || null;
+    var dxy = d.dxy || null;
+    var cnh = d.cnh || null;
+
+    // 主价格：优先沪金现货，缺失则用国际金换算
+    var mainPrice = g && g.price ? g.price : d.cnyPerGram;
+    setText('goldPrice', mainPrice ? fmt(mainPrice, 2) : '--');
+
+    var chgPct = g && g.chgPct !== undefined && g.chgPct !== null
+      ? g.chgPct
+      : (intl ? intl.chgPct : null);
+    var chgAbs = null;
+    if (g && g.chg !== undefined && g.chg !== null) chgAbs = g.chg;
+    else if (mainPrice && chgPct !== null && chgPct !== undefined) {
+      chgAbs = mainPrice - mainPrice / (1 + chgPct / 100);
+    }
+
+    var dir = dirOf(chgPct);
+    var box = $('heroChg');
+    box.setAttribute('data-dir', dir);
+    setText('chgArrow', arrowOf(chgPct));
+    setText('chgVal', fmtSigned(chgAbs, 2));
+    setText('chgPct', fmtPct(chgPct));
+
+    setText('prevClose', g && g.prevClose ? fmt(g.prevClose, 2) : '--');
+    setText('openP', g && g.open ? fmt(g.open, 2) : '--');
+    setText('highP', g && g.high ? fmt(g.high, 2) : '--');
+    setText('lowP', g && g.low ? fmt(g.low, 2) : '--');
+
+    if (prevShown !== null && mainPrice) {
+      var el = $('goldPrice');
+      el.classList.remove('flash-up', 'flash-down');
+      if (mainPrice > prevShown) { void el.offsetWidth; el.classList.add('flash-up'); }
+      else if (mainPrice < prevShown) { void el.offsetWidth; el.classList.add('flash-down'); }
+    }
+    prevShown = mainPrice;
+
+    // 三指标
+    setText('mIntl', intl && intl.price ? fmt(intl.price, 2) : '--');
+    setMetricPct('mIntlPct', intl ? intl.chgPct : null);
+
+    setText('mDxy', dxy && dxy.price ? fmt(dxy.price, 3) : '--');
+    setMetricPct('mDxyPct', dxy ? dxy.chgPct : null);
+
+    setText('mCnh', cnh && cnh.price ? fmt(cnh.price, 4) : '--');
+    setMetricPct('mCnhPct', cnh ? cnh.chgPct : null);
+
+    // 白银
+    if (d.silver && d.silver.price) {
+      setText('agPrice', fmt(d.silver.price, 2));
+      $('agChg').textContent = '实时报价';
+      $('agChg').setAttribute('data-dir', 'flat');
+    } else {
+      setText('agPrice', '--');
+      $('agChg').textContent = '--';
+    }
+
+    // 国内外价差
+    var premEl = $('premium');
+    var noteEl = $('premiumNote');
+    if (g && g.price && d.cnyPerGram) {
+      var prem = g.price - d.cnyPerGram;
+      var premPct = (prem / d.cnyPerGram) * 100;
+      premEl.textContent = fmtSigned(prem, 2);
+      premEl.style.color = prem >= 0 ? 'var(--up)' : 'var(--down)';
+      noteEl.textContent = fmtPct(premPct) + ' · 国际换算 ' + fmt(d.cnyPerGram, 2);
+      noteEl.setAttribute('data-dir', 'flat');
+      noteEl.style.color = '';
+    } else {
+      premEl.textContent = '--';
+      premEl.style.color = '';
+      noteEl.textContent = '--';
+    }
+
+    // 状态
+    var errs = d.errors || [];
+    var dot = $('statusDot');
+    var hasMain = !!(mainPrice);
+    var full = hasMain && (d.channel === 'direct' || errs.length === 0);
+    if (full) dot.setAttribute('data-state', 'live');
+    else if (hasMain) dot.setAttribute('data-state', 'partial');
+    else dot.setAttribute('data-state', 'down');
+
+    setText('updTime', clockText(new Date(d.ts || Date.now())) + ' 更新');
+    setText('srcNote', d.channel === 'direct'
+      ? '直连模式（DXY/CNH 为估算）'
+      : (errs.length ? errs.length + ' 项降级' : '多源正常'));
+
+    // 汇率到位后，重绘一次日线图，避免先按美元/盎司渲染
+    if (!state.fxApplied && d.usdcny && state.trends[state.tab]) {
+      state.fxApplied = true;
+      renderChart();
+    }
+  }
+
+  function setMetricPct(id, n) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = fmtPct(n);
+    el.setAttribute('data-dir', dirOf(n));
+  }
+
+  function renderFailure(err) {
+    $('statusDot').setAttribute('data-state', 'down');
+    setText('srcNote', '连接失败，重试中');
+    if (!state.quote) {
+      var cached = null;
+      try { cached = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) {}
+      if (cached && (cached.cnGold || cached.intl)) {
+        renderQuote(cached);
+        setText('srcNote', '离线缓存');
+      }
+    }
+  }
+
+  /* ---------------- 走势 ---------------- */
+  async function fetchTrendDirect(type) {
+    var key = type === 'daily' ? 'xauDaily' : 'au0';
+    var raw = state.raw[key];
+    if (!raw) {
+      raw = await safeJsonp(
+        SINA_JSONP + (type === 'daily'
+          ? 'GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU'
+          : 'InnerFuturesNewService.getFewMinLine?symbol=AU0&type=5')
+      );
+      if (raw) state.raw[key] = raw;
+    }
+    if (!raw) throw new Error('走势数据为空');
+    return raw;
+  }
+
+  // 统一折算成 元/克
+  function trendPoints(type, raw) {
+    if (!raw || !raw.length) return [];
+    if (type === 'intraday') {
+      return raw.slice(-420).map(function (d) {
+        return { t: d.d, c: parseFloat(d.c) };
+      }).filter(function (p) { return isFinite(p.c); });
+    }
+    var pts = raw.map(function (d) {
+      var v = parseFloat(d.close);
+      return { t: d.date, c: isFinite(v) ? v : NaN };
+    }).filter(function (p) { return isFinite(p.c); });
+    if (type === 'month') return pts.slice(-32);
+    return pts.slice(-250);
+  }
+
+  async function fetchTrend(tab) {
+    var type = tab === 'intraday' ? 'intraday' : 'daily';
+
+    try {
+      var guard = withTimeout(10000);
+      var res = await fetch('/api/trend?type=' + type, { signal: guard.signal });
+      guard.done();
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      if (!data.ok || !data.points || data.points.length < 2) throw new Error('空数据');
+      // 保留完整日线供技术指标计算
+      if (type === 'daily') {
+        state.raw.xauDaily = data.points.map(function (p) {
+          return { date: p.t, close: p.c };
+        });
+      }
+      state.trends[tab] = {
+        points: tab === 'intraday' ? data.points.slice(-420)
+          : data.points.slice(tab === 'month' ? -32 : -250),
+        unit: data.unit || 'USD/oz',
+        label: tab === 'intraday' ? '沪金 · 5分钟'
+          : (tab === 'month' ? '近一月' : '近一年')
+      };
+    } catch (e) {
+      try {
+        var rawPts = await fetchTrendDirect(type);
+        var pts = trendPoints(tab, rawPts);
+        if (pts.length < 2) throw new Error('空');
+        state.trends[tab] = {
+          points: pts,
+          unit: tab === 'intraday' ? '元/克' : 'USD/oz',
+          label: tab === 'intraday' ? '沪金 · 5分钟'
+            : (tab === 'month' ? '近一月' : '近一年')
+        };
+      } catch (e2) {
+        if (state.tab === tab) renderChartEmpty('走势数据暂不可用，稍后自动重试');
+        return false;
+      }
+    }
+
+    if (state.tab === tab) {
+      $('chart').style.display = 'block';
+      var old = $('chartWrap').querySelector('.chart-empty');
+      if (old) old.remove();
+      renderChart();
+    }
+    return true;
+  }
+
+  /* ---------------- 渲染图表 ---------------- */
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var chartGeom = null;
+
+  function renderChart() {
+    var data = state.trends[state.tab];
+    var svg = $('chart');
+    if (!data || !data.points || data.points.length < 2) {
+      renderChartEmpty('走势加载中');
+      return;
+    }
+
+    svg.style.display = 'block';
+    var emptyNode = $('chartWrap').querySelector('.chart-empty');
+    if (emptyNode) emptyNode.remove();
+
+    var pts = data.points;
+    var unitText = '元/克';
+    // 日线为美元/盎司，按当前汇率折算成人民币/克，保持三个周期单位一致
+    if (data.unit && data.unit !== '元/克') {
+      var fx = state.quote && state.quote.usdcny;
+      if (fx) {
+        pts = pts.map(function (p) { return { t: p.t, c: (p.c / OZ_TO_G) * fx }; });
+      } else {
+        unitText = '美元/盎司';
+      }
+    }
+    var W = 520, H = 176, PAD_T = 12, PAD_B = 16;
+    var vals = pts.map(function (p) { return p.c; });
+    var min = Math.min.apply(null, vals);
+    var max = Math.max.apply(null, vals);
+    if (max === min) { max = min + 1; min = min - 1; }
+    var span = max - min;
+    min -= span * 0.12;
+    max += span * 0.12;
+
+    var innerH = H - PAD_T - PAD_B;
+    var x = function (i) { return (i / (pts.length - 1)) * W; };
+    var y = function (v) { return PAD_T + innerH - ((v - min) / (max - min)) * innerH; };
+
+    var dLine = '';
+    for (var i = 0; i < pts.length; i++) {
+      dLine += (i === 0 ? 'M' : 'L') + x(i).toFixed(2) + ' ' + y(pts[i].c).toFixed(2);
+    }
+    var dArea = dLine + ' L' + W + ' ' + H + ' L0 ' + H + ' Z';
+
+    var first = pts[0].c, last = pts[pts.length - 1].c;
+    var up = last >= first;
+    var color = up ? 'var(--up)' : 'var(--down)';
+    var gid = 'g-' + state.tab;
+
+    svg.innerHTML = '';
+
+    var defs = document.createElementNS(SVG_NS, 'defs');
+    var grad = document.createElementNS(SVG_NS, 'linearGradient');
+    grad.setAttribute('id', gid);
+    grad.setAttribute('x1', '0'); grad.setAttribute('y1', '0');
+    grad.setAttribute('x2', '0'); grad.setAttribute('y2', '1');
+    var s1 = document.createElementNS(SVG_NS, 'stop');
+    s1.setAttribute('offset', '0%');
+    s1.setAttribute('stop-color', up ? '#E8342A' : '#12A05C');
+    s1.setAttribute('stop-opacity', '0.16');
+    var s2 = document.createElementNS(SVG_NS, 'stop');
+    s2.setAttribute('offset', '100%');
+    s2.setAttribute('stop-color', up ? '#E8342A' : '#12A05C');
+    s2.setAttribute('stop-opacity', '0');
+    grad.appendChild(s1); grad.appendChild(s2);
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+
+    [0, 1].forEach(function (k) {
+      var ly = k === 0 ? PAD_T : PAD_T + innerH;
+      var line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('x1', 0); line.setAttribute('x2', W);
+      line.setAttribute('y1', ly); line.setAttribute('y2', ly);
+      line.style.stroke = 'var(--line)';
+      line.style.strokeWidth = '1';
+      if (k === 1) line.style.strokeDasharray = '3 4';
+      svg.appendChild(line);
+    });
+
+    var area = document.createElementNS(SVG_NS, 'path');
+    area.setAttribute('d', dArea);
+    area.setAttribute('fill', 'url(#' + gid + ')');
+    svg.appendChild(area);
+
+    var line = document.createElementNS(SVG_NS, 'path');
+    line.setAttribute('d', dLine);
+    line.setAttribute('fill', 'none');
+    line.style.stroke = color;
+    line.style.strokeWidth = '1.8';
+    line.style.strokeLinejoin = 'round';
+    line.style.strokeLinecap = 'round';
+    line.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.appendChild(line);
+
+    var dot = document.createElementNS(SVG_NS, 'circle');
+    dot.setAttribute('cx', x(pts.length - 1));
+    dot.setAttribute('cy', y(last));
+    dot.setAttribute('r', '3.2');
+    dot.style.fill = color;
+    dot.style.stroke = 'var(--card)';
+    dot.style.strokeWidth = '2';
+    svg.appendChild(dot);
+
+    var cross = document.createElementNS(SVG_NS, 'line');
+    cross.setAttribute('y1', PAD_T); cross.setAttribute('y2', PAD_T + innerH);
+    cross.style.stroke = 'var(--text-3)';
+    cross.style.strokeWidth = '1';
+    cross.style.strokeDasharray = '3 3';
+    cross.setAttribute('opacity', '0');
+    cross.setAttribute('id', 'crosshair');
+    svg.appendChild(cross);
+
+    var hdot = document.createElementNS(SVG_NS, 'circle');
+    hdot.setAttribute('r', '3.6');
+    hdot.style.fill = color;
+    hdot.style.stroke = 'var(--card)';
+    hdot.style.strokeWidth = '2';
+    hdot.setAttribute('opacity', '0');
+    hdot.setAttribute('id', 'hoverdot');
+    svg.appendChild(hdot);
+
+    chartGeom = { pts: pts, x: x, y: y, W: W, H: H, unitText: unitText };
+
+    setText('chartLabel', (data.label || '') + (unitText === '元/克' ? ' · 元/克' : ' · 美元/盎司'));
+    setText('chartRange', rangeText(pts));
+    var delta = last - first;
+    var dv = $('chartDelta');
+    dv.textContent = fmtSigned(delta, 2) + '  ' + fmtPct((delta / first) * 100);
+    dv.style.color = delta >= 0 ? 'var(--up)' : 'var(--down)';
+  }
+
+  function rangeText(pts) {
+    var f = function (s) {
+      s = String(s);
+      var m = s.match(/(\d{4})-(\d{2})-(\d{2})[ ]?(\d{2}:\d{2})?/);
+      if (!m) return s;
+      return m[4] ? (m[2] + '-' + m[3] + ' ' + m[4]) : (m[1] + '-' + m[2]);
+    };
+    return f(pts[0].t) + ' → ' + f(pts[pts.length - 1].t);
+  }
+
+  function renderChartEmpty(msg) {
+    var svg = $('chart');
+    svg.innerHTML = '';
+    setText('chartLabel', '');
+    setText('chartRange', '--');
+    $('chartDelta').textContent = '';
+    chartGeom = null;
+    var wrap = $('chartWrap');
+    var old = wrap.querySelector('.chart-empty');
+    if (old) old.remove();
+    var div = document.createElement('div');
+    div.className = 'chart-empty';
+    div.textContent = msg;
+    wrap.appendChild(div);
+    svg.style.display = 'none';
+  }
+
+  function bindChartHover() {
+    var wrap = $('chartWrap');
+    var tip = $('tooltip');
+    var svg = $('chart');
+
+    function clear() {
+      tip.classList.remove('on');
+      var c = svg.querySelector('#crosshair');
+      var h = svg.querySelector('#hoverdot');
+      if (c) c.setAttribute('opacity', '0');
+      if (h) h.setAttribute('opacity', '0');
+    }
+
+    wrap.addEventListener('mousemove', function (ev) {
+      if (!chartGeom) return;
+      var rect = svg.getBoundingClientRect();
+      var relX = (ev.clientX - rect.left) / rect.width;
+      if (relX < 0 || relX > 1) { clear(); return; }
+      var idx = Math.round(relX * (chartGeom.pts.length - 1));
+      idx = Math.max(0, Math.min(chartGeom.pts.length - 1, idx));
+      var p = chartGeom.pts[idx];
+      var cx = chartGeom.x(idx);
+      var cy = chartGeom.y(p.c);
+
+      var cross = svg.querySelector('#crosshair');
+      var hdot = svg.querySelector('#hoverdot');
+      if (cross) { cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('opacity', '.45'); }
+      if (hdot) { hdot.setAttribute('cx', cx); hdot.setAttribute('cy', cy); hdot.setAttribute('opacity', '1'); }
+
+      tip.innerHTML = '<div class="tt-t">' + p.t + '</div><div class="tt-v">' + fmt(p.c, 2) + ' ' + (chartGeom.unitText || '元/克') + '</div>';
+      var px = (cx / chartGeom.W) * rect.width;
+      tip.style.left = px + 'px';
+      tip.style.top = (cy / chartGeom.H) * rect.height + 'px';
+      tip.classList.add('on');
+
+      if (px < 60) tip.style.transform = 'translate(-10%, -120%)';
+      else if (px > rect.width - 60) tip.style.transform = 'translate(-90%, -120%)';
+      else tip.style.transform = 'translate(-50%, -120%)';
+    });
+
+    wrap.addEventListener('mouseleave', clear);
+  }
+
+  /* ---------------- 技术指标 ---------------- */
+  function computeTech() {
+    var raw = state.raw.xauDaily;
+    var closes = null;
+
+    if (raw && raw.length > 60) {
+      closes = raw.map(function (d) { return parseFloat(d.close); })
+        .filter(function (v) { return isFinite(v); });
+    }
+    if (!closes || closes.length < 30) {
+      var fb = state.trends.month && state.trends.month.points;
+      if (fb && fb.length >= 30) closes = fb.map(function (p) { return p.c; });
+    }
+    if (!closes || closes.length < 30) return null;
+
+    var ma = function (n) {
+      if (closes.length < n) return null;
+      var sum = 0;
+      for (var i = closes.length - n; i < closes.length; i++) sum += closes[i];
+      return sum / n;
+    };
+    var last = closes[closes.length - 1];
+    var chg = function (n) {
+      var idx = closes.length - 1 - n;
+      if (idx < 0) return null;
+      return ((last - closes[idx]) / closes[idx]) * 100;
+    };
+    var year = closes.slice(-250);
+    var lo = Math.min.apply(null, year);
+    var hi = Math.max.apply(null, year);
+    var pos = hi > lo ? ((last - lo) / (hi - lo)) * 100 : null;
+
+    // 均线为美元/盎司口径，统一折成 元/克 便于与当前价对照
+    var fx = state.quote && state.quote.usdcny;
+    var toGram = function (v) {
+      if (v === null) return null;
+      return fx ? (v / OZ_TO_G) * fx : v;
+    };
+
+    return {
+      ma5: toGram(ma(5)),
+      ma20: toGram(ma(20)),
+      ma60: toGram(ma(60)),
+      chg30: chg(30), chg90: chg(90), chg250: chg(250),
+      posPct: pos
+    };
+  }
+
+  /* ---------------- AI 分析 ---------------- */
+  function aiFmt(n, d) {
+    if (n === null || n === undefined || !isFinite(Number(n))) return '—';
+    return Number(n).toFixed(d === undefined ? 2 : d);
+  }
+  function aiPct(n) {
+    if (n === null || n === undefined || !isFinite(Number(n))) return '—';
+    return (n > 0 ? '+' : '') + Number(n).toFixed(2) + '%';
+  }
+
+  function buildPrompt(q, t, news) {
+    var cnGold = q.cnGold || {};
+    var intl = q.intl || {};
+    var dxy = q.dxy || {};
+    var cnh = q.cnh || {};
+
+    var premium = '—';
+    if (q.cnGold && q.cnyPerGram) {
+      var p = q.cnGold.price - q.cnyPerGram;
+      premium = (p > 0 ? '+' : '') + p.toFixed(2) + ' 元/克（' +
+        ((p / q.cnyPerGram) * 100).toFixed(2) + '%）';
+    }
+
+    var newsBlock = news && news.length
+      ? news.map(function (n, i) { return (i + 1) + '. ' + n; }).join('\n')
+      : '（暂无相关快讯）';
+
+    var posTxt = (t.posPct === null || t.posPct === undefined)
+      ? '—' : t.posPct.toFixed(0) + '%';
+
+    return '你是黄金市场研究员，给普通人一句话判断：当下该买入、卖出还是观望人民币计价的黄金（银行积存金、实物金条）。\n\n' +
+      '## 实时行情\n' +
+      '- 沪金 Au99.99：' + aiFmt(cnGold.price) + ' 元/克（' + aiPct(cnGold.chgPct) + '），今开 ' +
+        aiFmt(cnGold.open) + '，最高 ' + aiFmt(cnGold.high) + '，最低 ' + aiFmt(cnGold.low) +
+        '，昨收 ' + aiFmt(cnGold.prevClose) + '\n' +
+      '- 伦敦金现货：' + aiFmt(intl.price) + ' 美元/盎司（' + aiPct(intl.chgPct) + '），日内高 ' +
+        aiFmt(intl.high) + '、低 ' + aiFmt(intl.low) + '\n' +
+      '- 美元指数：' + aiFmt(dxy.price, 3) + '（' + aiPct(dxy.chgPct) + '）\n' +
+      '- 离岸人民币：' + aiFmt(cnh.price, 4) + '（' + aiPct(cnh.chgPct) + '）\n' +
+      '- 国内价较国际换算价：' + premium + '\n\n' +
+      '## 技术面\n' +
+      '- 均线（元/克）：MA5 ' + aiFmt(t.ma5) + ' / MA20 ' + aiFmt(t.ma20) + ' / MA60 ' + aiFmt(t.ma60) + '\n' +
+      '- 近 30 日 ' + aiPct(t.chg30) + '，近 90 日 ' + aiPct(t.chg90) + '，近 250 日 ' + aiPct(t.chg250) + '\n' +
+      '- 当前价位于近一年 ' + posTxt + ' 分位（0% 为一年最低，100% 为最高）\n\n' +
+      '## 今日快讯（最新 ' + (news ? news.length : 0) + ' 条）\n' + newsBlock + '\n\n' +
+      '## 输出\n' +
+      '只输出一个 JSON 对象，不要任何额外文字：\n' +
+      '{"action":"buy 或 hold 或 sell","label":"操作标签，6 字以内",' +
+      '"confidence":0 到 100 的整数,"advice":"建议正文",' +
+      '"entry":"买入价位，如 775~785；不建议买填 —","exit":"卖出价位，如 800~810；不建议卖填 —"}\n\n' +
+      'advice 硬性要求：\n' +
+      '- 300 字以内，一段连续的话，不分点、不列条目、不分行\n' +
+      '- 先给结论，再给 2 到 3 个核心理由，最后说具体怎么做（价位、仓位、时机）\n' +
+      '- 平实口语，不要套话、不要免责声明、不要总结性套词\n' +
+      '- 风险压缩成半句话带过，不要单独罗列\n' +
+      '- 不要重复罗列上面已经给出的数字，只说关键的\n' +
+      '- 判断原则：综合趋势、均线排列、美元与汇率走向、当日资讯情绪；不追高、不鼓励杀跌；信号矛盾时取 hold';
+  }
+
+  function renderAIEmpty() {
+    var body = $('aiBody');
+    body.innerHTML =
+      '<div class="ai-empty" id="aiEmpty">' +
+        '<p>结合实时行情、均线位置与今日资讯，由大模型判断当前适合买入还是卖出。</p>' +
+        '<button class="btn-ai" id="aiBtn">生成分析</button>' +
+      '</div>';
+    bindAIButton();
+    setText('aiMeta', '人工触发');
+  }
+
+  function bindAIButton() {
+    var btn = $('aiBtn');
+    if (btn) btn.addEventListener('click', runAI);
+  }
+
+  function renderAILoading() {
+    var body = $('aiBody');
+    body.innerHTML =
+      '<div class="ai-loading"><span class="spinner"></span>正在分析，推理模型约需 30~60 秒…</div>';
+    setText('aiMeta', '分析中');
+  }
+
+  function renderAIError(msg) {
+    var body = $('aiBody');
+    body.innerHTML =
+      '<div class="ai-error">分析失败：' + escapeHtml(msg) + '</div>' +
+      '<div style="display:flex;justify-content:flex-end">' +
+        '<button class="btn-ghost" id="aiRetry">重试</button>' +
+      '</div>';
+    var b = $('aiRetry');
+    if (b) b.addEventListener('click', runAI);
+    setText('aiMeta', '失败');
+  }
+
+  var ACTION_TEXT = {
+    buy: { label: '买入', cls: 'buy' },
+    sell: { label: '卖出', cls: 'sell' },
+    hold: { label: '观望', cls: 'hold' }
+  };
+
+  function renderAIResult(r) {
+    var body = $('aiBody');
+    var meta = ACTION_TEXT[r.action] || ACTION_TEXT.hold;
+    var t = new Date(r.ts || Date.now());
+    var timeStr = pad(t.getHours()) + ':' + pad(t.getMinutes());
+
+    body.innerHTML =
+      '<div class="ai-result">' +
+        '<div class="ai-verdict">' +
+          '<span class="verdict-badge" data-action="' + meta.cls + '">' + escapeHtml(r.label || meta.label) + '</span>' +
+          '<div class="verdict-side">' +
+            '<span class="conf">置信度 ' + r.confidence + '%</span>' +
+            '<span class="conf-bar"><i style="width:' + r.confidence + '%"></i></span>' +
+          '</div>' +
+        '</div>' +
+        '<p class="ai-advice">' + escapeHtml(r.advice || '') + '</p>' +
+        '<div class="ai-levels">' +
+          '<div class="level"><em>买入参考</em><b>' + escapeHtml(r.entry || '—') + '</b></div>' +
+          '<div class="level"><em>卖出参考</em><b>' + escapeHtml(r.exit || '—') + '</b></div>' +
+        '</div>' +
+        '<div class="ai-foot">' +
+          '<span class="disclaimer">' + escapeHtml(r.model || 'AI') + ' 生成，仅供参考，不构成投资建议。</span>' +
+          '<button class="btn-ghost" id="aiRetry">重新分析</button>' +
+        '</div>' +
+      '</div>';
+
+    var b = $('aiRetry');
+    if (b) b.addEventListener('click', runAI);
+    setText('aiMeta', timeStr + ' 分析');
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  async function runAI() {
+    if (state.aiRunning) return;
+    if (!state.quote) {
+      renderAIError('行情数据尚未就绪，请稍候重试');
+      return;
+    }
+
+    state.aiRunning = true;
+    renderAILoading();
+
+    try {
+      // 1) 取今日资讯与模型配置（轻量接口，毫秒级）
+      var news = [];
+      var cfg = null;
+      try {
+        var ng = withTimeout(9000);
+        var nr = await fetch('/api/news', { signal: ng.signal, cache: 'no-store' });
+        ng.done();
+        if (nr.ok) {
+          var nd = await nr.json();
+          if (nd && nd.ok) { news = nd.news || []; cfg = nd.ai; }
+        }
+      } catch (e) { /* 资讯失败不阻断分析 */ }
+
+      if (!cfg || !cfg.key) throw new Error('NO_PROXY');
+
+      // 2) 组装提示词
+      var tech = computeTech() || {};
+      var q = state.quote;
+      var prompt = buildPrompt({
+        cnGold: q.cnGold, intl: q.intl, dxy: q.dxy, cnh: q.cnh,
+        cnyPerGram: q.cnyPerGram, silver: q.silver
+      }, tech, news);
+
+      // 3) 浏览器直连模型：不受边缘函数 15~32 秒执行超时限制
+      var guard = withTimeout(90000);
+      var res = await fetch(cfg.endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + cfg.key,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [
+            { role: 'system', content: '你是严谨的黄金市场研究员，只输出合法 JSON。' },
+            { role: 'user', content: prompt }
+          ],
+          temperature: 0.3,
+          max_tokens: 4000,
+          response_format: { type: 'json_object' }
+        }),
+        signal: guard.signal
+      });
+      guard.done();
+
+      if (!res.ok) throw new Error('模型接口 HTTP ' + res.status);
+
+      var data = await res.json();
+      var choice = (data.choices && data.choices[0]) || {};
+      var content = (choice.message && choice.message.content) || '';
+      var m = content.match(/\{[\s\S]*\}/);
+      if (!m) {
+        throw new Error(choice.finish_reason === 'length' ? '输出被截断，请重试' : '模型返回无法解析');
+      }
+
+      var parsed = JSON.parse(m[0]);
+      var act = String(parsed.action || 'hold').toLowerCase();
+      var action = ['buy', 'sell', 'hold'].indexOf(act) >= 0 ? act : 'hold';
+
+      var adviceText = String(parsed.advice || '')
+        .replace(/\s*\n+\s*/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (adviceText.length > 300) adviceText = adviceText.slice(0, 298) + '…';
+
+      var result = {
+        ok: true,
+        ts: Date.now(),
+        action: action,
+        label: String(parsed.label || '观望').slice(0, 12),
+        confidence: Math.max(0, Math.min(100, parseInt(parsed.confidence, 10) || 50)),
+        advice: adviceText,
+        entry: String(parsed.entry || '—').slice(0, 30),
+        exit: String(parsed.exit || '—').slice(0, 30),
+        newsCount: news.length,
+        model: cfg.model
+      };
+
+      state.aiResult = result;
+      try { sessionStorage.setItem(SS_AI, JSON.stringify(result)); } catch (e) {}
+      renderAIResult(result);
+    } catch (err) {
+      var msg = err.message || '网络异常';
+      if (msg === 'NO_PROXY') {
+        msg = 'AI 分析需要线上版本（本地打开没有资讯代理）';
+      } else if (/Failed to fetch|NetworkError|aborted/i.test(msg)) {
+        msg = '模型接口连接中断，检查网络后重试';
+      }
+      renderAIError(msg);
+    } finally {
+      state.aiRunning = false;
+    }
+  }
+
+  /* ---------------- 轮询 ---------------- */
+  function scheduleQuote() {
+    if (state.quoteTimer) clearTimeout(state.quoteTimer);
+    state.quoteTimer = setTimeout(function tick() {
+      if (document.hidden) { scheduleQuote(); return; }
+      fetchQuote().then(scheduleQuote);
+    }, state.interval);
+  }
+
+  function scheduleTrend() {
+    if (state.trendTimer) clearInterval(state.trendTimer);
+    state.trendTimer = setInterval(function () {
+      if (document.hidden) return;
+      fetchTrend(state.tab);
+    }, 60000);
+  }
+
+  function switchTab(tab) {
+    state.tab = tab;
+    var btns = document.querySelectorAll('#tabs button');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-tab') === tab);
+    }
+    $('chart').style.display = 'block';
+    var old = $('chartWrap').querySelector('.chart-empty');
+    if (old) old.remove();
+
+    if (state.trends[tab]) {
+      renderChart();
+    } else {
+      renderChartEmpty('加载走势中…');
+      fetchTrend(tab);
+    }
+  }
+
+  /* ---------------- 初始化 ---------------- */
+  function tickClock() {
+    setText('clock', clockText(new Date()));
+  }
+
+  function init() {
+    try {
+      var savedIv = parseInt(localStorage.getItem(LS_INTERVAL), 10);
+      if (savedIv && [5000, 10000, 30000, 60000].indexOf(savedIv) >= 0) {
+        state.interval = savedIv;
+        $('interval').value = String(savedIv);
+      }
+    } catch (e) {}
+
+    tickClock();
+    setInterval(tickClock, 1000);
+
+    $('tabs').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-tab]');
+      if (b) switchTab(b.getAttribute('data-tab'));
+    });
+
+    $('interval').addEventListener('change', function () {
+      state.interval = parseInt(this.value, 10) || 10000;
+      try { localStorage.setItem(LS_INTERVAL, String(state.interval)); } catch (e) {}
+      scheduleQuote();
+    });
+
+    $('refreshBtn').addEventListener('click', function () {
+      var btn = this;
+      btn.classList.add('spin');
+      setTimeout(function () { btn.classList.remove('spin'); }, 700);
+      fetchQuote();
+      fetchTrend(state.tab);
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        fetchQuote();
+        scheduleQuote();
+      }
+    });
+
+    bindChartHover();
+    bindAIButton();
+
+    // 恢复本次会话的分析结果
+    try {
+      var cachedAi = JSON.parse(sessionStorage.getItem(SS_AI) || 'null');
+      if (cachedAi && cachedAi.ok) {
+        state.aiResult = cachedAi;
+        renderAIResult(cachedAi);
+      }
+    } catch (e) {}
+
+    try {
+      var cached = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      if (cached && (cached.cnGold || cached.intl)) {
+        renderQuote(cached);
+        setText('srcNote', '缓存数据，正在刷新');
+      }
+    } catch (e) {}
+
+    fetchQuote().then(scheduleQuote);
+    fetchTrend('intraday').then(function (ok) {
+      if (!ok) switchTab('month');
+    });
+    // 后台补日线，供近一月/近一年与 AI 指标使用
+    fetchTrend('month');
+    scheduleTrend();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
