@@ -875,6 +875,13 @@
     var dxy = d.dxy || null;
     var cnh = d.cnh || null;
 
+    // 国内报价超过 20 分钟未更新，视为已收盘
+    var cnStale = false;
+    if (g && g.ts) {
+      var _t = new Date(String(g.ts).replace(/-/g, '/')).getTime();
+      if (!isNaN(_t) && Date.now() - _t > 20 * 60 * 1000) cnStale = true;
+    }
+
     // 主价格：国际金价折算成人民币/克，作为买入参考
     var fx = d.usdcny;
     var toGram = function (v) {
@@ -955,10 +962,12 @@
     if (g && g.price) {
       setText('mCn', fmt(g.price, 2));
       setMetricPct('mCnPct', g.chgPct);
-      setText('mCnName', g.code === 'AU0' ? '沪金主力 · 期货' : '沪金 Au99.99');
+      var nm = (g.code === 'AU0' ? '沪金主力' : '沪金 Au99.99');
+      setText('mCnName', cnStale ? nm + ' · 已收盘' : nm);
     } else {
       setText('mCn', '--');
       setMetricPct('mCnPct', null);
+      setText('mCnName', '沪金 Au99.99');
     }
 
     setText('mDxy', dxy && dxy.price ? fmt(dxy.price, 3) : '--');
@@ -985,7 +994,9 @@
       var premPct = (prem / d.cnyPerGram) * 100;
       premEl.textContent = fmtSigned(prem, 2);
       premEl.style.color = prem >= 0 ? 'var(--up)' : 'var(--down)';
-      noteEl.textContent = fmtPct(premPct) + ' · 国际换算 ' + fmt(d.cnyPerGram, 2);
+      noteEl.textContent = fmtPct(premPct) + (cnStale
+        ? ' · 沪金已收盘，国际金仍在变动'
+        : ' · 国际换算 ' + fmt(d.cnyPerGram, 2));
       noteEl.setAttribute('data-dir', 'flat');
       noteEl.style.color = '';
     } else {
