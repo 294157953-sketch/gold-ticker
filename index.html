@@ -576,10 +576,11 @@
     </div>
     <div class="foot-right">
       <select id="interval" aria-label="刷新频率">
+        <option value="1000" selected>1 秒</option>
+        <option value="3000">3 秒</option>
         <option value="5000">5 秒</option>
-        <option value="10000" selected>10 秒</option>
+        <option value="10000">10 秒</option>
         <option value="30000">30 秒</option>
-        <option value="60000">60 秒</option>
       </select>
       <button class="btn-icon" id="refreshBtn" title="立即刷新" aria-label="立即刷新">↻</button>
     </div>
@@ -593,19 +594,21 @@
 
   var OZ_TO_G = 31.1034768;
   var LS_KEY = 'gold-ticker:last-quote';
-  var LS_INTERVAL = 'gold-ticker:interval';
+  var LS_INTERVAL = 'gold-ticker:interval:v2';
   var SS_AI = 'gold-ticker:ai';
 
   var state = {
     quote: null,
     tab: 'intraday',
     trends: { intraday: null, daily: null },
-    interval: 10000,
+    interval: 1000,
     quoteTimer: null,
     trendTimer: null,
     inflight: false,
     aiRunning: false,
     aiResult: null,
+    lastFull: 0,
+    priceBackoff: 0,
     raw: {}
   };
 
@@ -846,18 +849,65 @@
     }
   }
 
+  // 快通道：只刷国际金价，复用已有的沪金/汇率/指标，供 1 秒级刷新使用
+  async function refreshPriceOnly() {
+    var q = state.quote;
+    if (!q) throw new Error('no base');
+    if (Date.now() < state.priceBackoff) return q;
+
+    var guard = withTimeout(6000);
+    try {
+      var g = await safeJson('https://api.gold-api.com/price/XAU', guard.signal);
+      var price = g && parseFloat(g.price);
+      if (!isFinite(price)) {
+        state.priceBackoff = Date.now() + 8000;
+        return q;
+      }
+      var next = JSON.parse(JSON.stringify(q));
+      next.ts = Date.now();
+      if (next.intl) {
+        next.intl.price = price;
+        next.intl.quoteTs = g.updatedAt || next.intl.quoteTs;
+        if (next.intl.prevClose) {
+          next.intl.chg = price - next.intl.prevClose;
+          next.intl.chgPct = (next.intl.chg / next.intl.prevClose) * 100;
+        }
+      }
+      if (q.usdcny) next.cnyPerGram = (price / OZ_TO_G) * q.usdcny;
+      return next;
+    } finally {
+      guard.done();
+    }
+  }
+
   async function fetchQuote() {
     if (state.inflight) return;
     state.inflight = true;
     try {
+      var now = Date.now();
+      var needFull = !state.quote || (now - state.lastFull) > 20000;
       var data;
-      try {
-        data = await fetchQuoteApi();
-      } catch (e1) {
-        data = await fetchQuoteDirect();
+
+      if (needFull) {
+        try {
+          data = await fetchQuoteApi();
+        } catch (e1) {
+          data = await fetchQuoteDirect();
+        }
+        state.lastFull = now;
+      } else {
+        try {
+          data = await refreshPriceOnly();
+        } catch (e) {
+          data = state.quote;
+        }
       }
+
+      if (!data) throw new Error('no data');
       state.quote = data;
-      try { localStorage.setItem(LS_KEY, JSON.stringify(data)); } catch (e) {}
+      if (needFull) {
+        try { localStorage.setItem(LS_KEY, JSON.stringify(data)); } catch (e) {}
+      }
       renderQuote(data);
     } catch (err) {
       renderFailure(err);
@@ -952,9 +1002,13 @@
 
     if (prevShown !== null && mainPrice) {
       var el = $('goldPrice');
-      el.classList.remove('flash-up', 'flash-down');
-      if (mainPrice > prevShown) { void el.offsetWidth; el.classList.add('flash-up'); }
-      else if (mainPrice < prevShown) { void el.offsetWidth; el.classList.add('flash-down'); }
+      var dPrice = mainPrice - prevShown;
+      // 1 秒级刷新下只在有明显跳动时才闪着色
+      if (Math.abs(dPrice) >= 0.02) {
+        el.classList.remove('flash-up', 'flash-down');
+        void el.offsetWidth;
+        el.classList.add(dPrice > 0 ? 'flash-up' : 'flash-down');
+      }
     }
     prevShown = mainPrice;
 
@@ -1062,11 +1116,27 @@
     return raw;
   }
 
+  // 取当前交易时段的分时（遇到超过 4 小时的休市间隔即截断，午休 2 小时不算断开）
+  function todayBars(kline) {
+    if (!kline || !kline.length) return [];
+    var out = [];
+    var prev = null;
+    for (var i = kline.length - 1; i >= 0; i--) {
+      var b = kline[i];
+      var t = new Date(String(b.d).replace(/-/g, '/')).getTime();
+      if (isNaN(t)) break;
+      if (prev !== null && (prev - t) > 4 * 3600 * 1000) break;
+      out.unshift(b);
+      prev = t;
+    }
+    return out;
+  }
+
   // 统一折算成 元/克
   function trendPoints(type, raw) {
     if (!raw || !raw.length) return [];
     if (type === 'intraday') {
-      return raw.slice(-420).map(function (d) {
+      return todayBars(raw).map(function (d) {
         return { t: d.d, c: parseFloat(d.c) };
       }).filter(function (p) { return isFinite(p.c); });
     }
@@ -1076,6 +1146,21 @@
     }).filter(function (p) { return isFinite(p.c); });
     if (type === 'month') return pts.slice(-32);
     return pts.slice(-250);
+  }
+
+  // 只保留当前交易时段（按 4 小时断点切分）
+  function trimToday(pts) {
+    if (!pts || !pts.length) return [];
+    var out = [];
+    var prev = null;
+    for (var i = pts.length - 1; i >= 0; i--) {
+      var t = new Date(String(pts[i].t).replace(/-/g, '/')).getTime();
+      if (isNaN(t)) break;
+      if (prev !== null && (prev - t) > 4 * 3600 * 1000) break;
+      out.unshift(pts[i]);
+      prev = t;
+    }
+    return out;
   }
 
   async function fetchTrend(tab) {
@@ -1094,11 +1179,14 @@
           return { date: p.t, close: p.c };
         });
       }
+      var picked = tab === 'intraday'
+        ? trimToday(data.points)
+        : data.points.slice(tab === 'month' ? -32 : -250);
       state.trends[tab] = {
-        points: tab === 'intraday' ? data.points.slice(-420)
-          : data.points.slice(tab === 'month' ? -32 : -250),
-        unit: data.unit || 'USD/oz',
-        label: tab === 'intraday' ? '沪金 · 5分钟'
+        points: picked,
+        unit: tab === 'intraday' ? '元/克' : 'USD/oz',
+        kind: tab === 'intraday' ? 'cn' : 'usd',
+        label: tab === 'intraday' ? '国际金折算 · 当日'
           : (tab === 'month' ? '近一月' : '近一年')
       };
     } catch (e) {
@@ -1109,7 +1197,8 @@
         state.trends[tab] = {
           points: pts,
           unit: tab === 'intraday' ? '元/克' : 'USD/oz',
-          label: tab === 'intraday' ? '沪金 · 5分钟'
+          kind: tab === 'intraday' ? 'cn' : 'usd',
+          label: tab === 'intraday' ? '国际金折算 · 当日'
             : (tab === 'month' ? '近一月' : '近一年')
         };
       } catch (e2) {
@@ -1145,9 +1234,17 @@
 
     var pts = data.points;
     var unitText = '元/克';
-    // 日线为美元/盎司，按当前汇率折算成人民币/克，保持三个周期单位一致
-    if (data.unit && data.unit !== '元/克') {
-      var fx = state.quote && state.quote.usdcny;
+    var q = state.quote;
+
+    if (data.kind === 'cn') {
+      // 沪金分时按内外盘当前比例折算到国际金口径，曲线末点与主价对齐
+      if (q && q.cnyPerGram && q.cnGold && q.cnGold.price) {
+        var ratio = q.cnyPerGram / q.cnGold.price;
+        pts = pts.map(function (p) { return { t: p.t, c: p.c * ratio }; });
+      }
+    } else if (data.unit && data.unit !== '元/克') {
+      // 日线为美元/盎司，按当前汇率折算成人民币/克
+      var fx = q && q.usdcny;
       if (fx) {
         pts = pts.map(function (p) { return { t: p.t, c: (p.c / OZ_TO_G) * fx }; });
       } else {
@@ -1679,7 +1776,7 @@
   function init() {
     try {
       var savedIv = parseInt(localStorage.getItem(LS_INTERVAL), 10);
-      if (savedIv && [5000, 10000, 30000, 60000].indexOf(savedIv) >= 0) {
+      if (savedIv && [1000, 3000, 5000, 10000, 30000].indexOf(savedIv) >= 0) {
         state.interval = savedIv;
         $('interval').value = String(savedIv);
       }
@@ -1694,7 +1791,7 @@
     });
 
     $('interval').addEventListener('change', function () {
-      state.interval = parseInt(this.value, 10) || 10000;
+      state.interval = parseInt(this.value, 10) || 1000;
       try { localStorage.setItem(LS_INTERVAL, String(state.interval)); } catch (e) {}
       scheduleQuote();
     });
